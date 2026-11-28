@@ -22,7 +22,7 @@ header-includes:
 
 # Overview
 
-We study how living area relates to sale price across five housing types in Ames. We follow the proposal by checking transformations, adding overall condition, comparing models, and investigating unusual sales. We also compare simpler models and assess prediction error using leave-one-out cross-validation.
+We study how living area relates to sale price across five housing types in Ames. We follow the proposal by checking transformations, adding overall condition, comparing models, and investigating unusual sales. We compare simpler models using AIC, residual checks and leave-one-out cross-validation before choosing the final model.
 
 *AI-assisted revision for group review.*
 
@@ -775,7 +775,7 @@ All the specifications in Table 19 give evidence of different area relationships
 
 ## Compare model complexity
 
-We compare AIC and adjusted R-squared for models fitted to the same 2,928 records and log-price response. AIC balances fit against the number of coefficients. Lower AIC is preferred within this comparison. Prediction error is assessed separately in Section 5.
+We compare AIC and adjusted R-squared for models fitted to the same 2,928 records and log-price response. AIC balances fit against the number of coefficients. Lower AIC is preferred within this comparison. We next compare prediction errors using LOOCV, then consider both measures alongside the diagnostic and sensitivity checks.
 
 To check whether the categorical ratings are needed, we fit two simpler models with the same type-specific area curves. One uses numerical quality and condition. The other uses categorical quality and numerical condition.
 
@@ -828,95 +828,11 @@ Many coefficients are needed because neighborhood, year, quality and condition h
 area_residuals(quality_factor, cc)
 ```
 
-## Selection decision before validation
+## Compare prediction error using leave-one-out cross-validation
 
-We select the log-price model with type-specific quadratic area curves and categorical quality and condition. It has the lowest AIC among the candidates and reduces the duplex curvature left by the shared-curve model. It directly addresses how the adjusted area-price relationship differs by dwelling type.
+We use leave-one-out cross-validation (LOOCV) to compare the nine candidate models before making our final choice. Module 10, slide 36, describes this use of cross-validation for model selection. Each sale is predicted from a model fitted without that sale. We average the squared prediction errors on the log-price scale; lower values are better. We consider these scores together with AIC, residual plots and our research question.
 
-We keep basement area and garage capacity because removing them together worsens fit. We keep age as a planned control and retain all 2,928 complete records. The sensitivity checks show that the overall interaction persists, while the townhouse and duplex estimates need caution.
-
-Box-Cox favors a positive power, while log price gives straightforward percentage comparisons. We choose log with that tradeoff stated. Residual variance and tail problems remain, so the usual tests and intervals are approximate.
-
-```{r select-final-model}
-final <- candidate
-```
-
-# 4. Final model and results
-
-The selected model has 67 coefficients. It uses log price, type-specific linear and quadratic area terms, lot area, age, basement area, garage capacity, and categories for quality, condition, neighborhood and sale year. The reference groups are detached homes, North Ames, 2006, quality 5 and condition 5.
-
-For dwelling type $b$, the model can be written as
-
-$$
-\log(P_i)=\alpha_b+\beta_b L_i+\gamma_b L_i^2+mathbf{z}_i^T\boldsymbol{\theta}+\varepsilon_i,
-$$
-
-where $P_i$ is sale price, $L_i=(\mathrm{area}_i-1500)/100$, and $\mathbf{z}_i$ contains the controls listed above. Each dwelling type has its own price level and area curve.
-
-## Do types share one area curve?
-
-We test whether the four linear and four quadratic area interactions are all zero. Under this null hypothesis, all types share the same area curve, although their price levels may differ.
-
-```{r primary-test}
-primary_test <- anova(common_area, final)
-```
-
-```{r table-primary}
-report_table(primary_test, digits = 4,
-             caption = "Primary joint test of eight area-by-type interactions", number = 21)
-```
-
-The joint test gives **F(8, 2861) = `r round(primary_test$F[2], 2)`** and **p = `r format(primary_test$"Pr(>F)"[2], scientific = TRUE, digits = 3)`** (Table 21). This supports different adjusted area-price curves across dwelling types. The remaining assumption problems mean that the p-value should be interpreted cautiously.
-
-## Interpret the adjusted percentage differences
-
-We compare fitted prices for homes of the same type that differ by 100 sq ft, holding the other variables fixed. With a log response, exponentiating the fitted mean log price gives a geometric mean price. A log-price difference of Delta therefore gives a percentage difference of 100[exp(Delta) - 1]. These comparisons describe otherwise similar recorded sales.
-
-```{r table-contrasts}
-report_table(area_results[c("Building", "From_sqft", "To_sqft", "Percent", "LowerPercent", "UpperPercent")], digits = 2,
-             caption = "Adjusted geometric-mean percentage differences and individual 95 percent confidence intervals", number = 22)
-```
-
-For detached homes, the estimate is 4.18% for 1,200 to 1,300 sq ft and 3.45% for 1,500 to 1,600 sq ft. For duplexes, the estimates are -0.56% and 0.79% (Table 22). The interval for the first duplex estimate includes zero. The starting size matters because the fitted area curves are quadratic. The 95% intervals apply to each comparison separately and rely on the model assumptions.
-
-```{r fig-contrasts, fig.cap=if (knitr::is_latex_output()) "Adjusted price contrasts for 1,500 to 1,600 sq ft; individual 95 percent confidence intervals." else "Figure 21: Adjusted price contrasts for 1,500 to 1,600 sq ft; individual 95 percent confidence intervals.", fig.height=3.7, fig.pos="H"}
-at_1500 <- subset(area_results, From_sqft == 1500)
-positions <- seq_len(nrow(at_1500))
-par(mar = c(5, 9, 2, 1))
-plot(at_1500$Percent, positions, yaxt = "n", pch = 19,
-     xlim = range(0, at_1500$LowerPercent, at_1500$UpperPercent),
-     xlab = "Adjusted geometric-mean price difference (%)", ylab = "")
-axis(2, at = positions, labels = dwelling_labels[at_1500$Building], las = 1, cex.axis = .75)
-segments(at_1500$LowerPercent, positions, at_1500$UpperPercent, positions)
-abline(v = 0, lty = 2)
-```
-
-Figure 21 summarizes the 1,500 to 1,600 sq ft comparison. Detached homes have a relatively narrow interval, consistent with their larger sample. To assess differences between types, we compare their area effects directly in Table 23.
-
-```{r type-differences}
-type_differences <- data.frame()
-for (type in levels(cc$Building)[-1]) {
-  for (start in c(1200, 1500)) {
-    difference <- area_weights(final, type, start) -
-      area_weights(final, "1Fam", start)
-    type_differences <- rbind(type_differences, data.frame(
-      Type = type, From = start, To = start + 100,
-      contrast_interval(final, difference)))
-  }
-}
-```
-
-```{r table-differences}
-report_table(type_differences[c("Type", "From", "To", "Percent", "LowerPercent", "UpperPercent")], digits = 2,
-             caption = "Area-related price ratio compared with detached homes (percent)", number = 23)
-```
-
-Table 23 compares each type's area-related price ratio with the detached-home ratio. For example, the duplex ratio is about 2.58% smaller at 1,500 to 1,600 sq ft. This follows from dividing 1.0079 by 1.0345 and subtracting one. The end-unit townhouse interval includes zero. The intervals for the other three types lie below zero. We have made several comparisons, so individual findings need caution.
-
-# 5. Final check using leave-one-out cross-validation
-
-After selecting the model, we assess prediction error using leave-one-out cross-validation (LOOCV), as taught in Module 10. Each sale is predicted from a model fitted without that sale. We average the squared prediction errors on the log-price scale. We also report the scores of the previously fitted candidates to put this error in context.
-
-Module 10, slide 34, gives the shortcut $e_i/(1-h_{ii})$ for the held-out residual. We verify it against explicit refits. All models are evaluated on the same 2,927 records. The Landmrk singleton has leverage one, so its neighborhood effect cannot be estimated when it is left out. Its held-out prediction is therefore unavailable. Because all records had already informed model development, this check gives limited evidence about performance on new data.
+Module 10, slide 34, gives the shortcut $e_i/(1-h_{ii})$ for the held-out residual. We verify it against explicit refits. All models are compared on the same 2,927 records. The Landmrk singleton has leverage one, so its neighborhood effect cannot be estimated when it is left out. Its held-out prediction is therefore unavailable. The candidate specifications were developed using the full data, and these scores do not repeat that development within each fold. We use LOOCV to help choose among these candidates, not as an independent final test of the chosen model.
 
 ```{r loocv-assessment}
 loo_errors <- matrix(NA_real_, nrow = nrow(cc), ncol = length(log_candidates),
@@ -941,21 +857,21 @@ for (j in seq_along(log_candidates)) {
     Unscored = sum(!common_loo), Training_MSE = training_mse,
     LOOCV_MSE = loo_mse, Error_ratio = loo_mse / training_mse))
 }
-selected_name <- "Type curves, categorical ratings"
-selected_validation <- validation_comparison[
-  validation_comparison$Model == selected_name, ]
-selected_loo <- loo_errors[, selected_name]
+candidate_name <- "Type curves, categorical ratings"
+candidate_validation <- validation_comparison[
+  validation_comparison$Model == candidate_name, ]
+candidate_loo <- loo_errors[, candidate_name]
 best_loo_name <- validation_comparison$Model[which.min(validation_comparison$LOOCV_MSE)]
-selected_loo_rank <- rank(validation_comparison$LOOCV_MSE)[
-  validation_comparison$Model == selected_name]
+candidate_loo_rank <- rank(validation_comparison$LOOCV_MSE)[
+  validation_comparison$Model == candidate_name]
 validation_by_type <- data.frame()
 for (type in levels(cc$Building)) {
   keep <- common_loo & cc$Building == type
   validation_by_type <- rbind(validation_by_type, data.frame(
     Building = type, Total = sum(cc$Building == type), Evaluated = sum(keep),
-    Training_MSE = mean(resid(final)[keep]^2),
-    LOOCV_MSE = mean(selected_loo[keep]^2),
-    Largest_error_share = max(selected_loo[keep]^2) / sum(selected_loo[keep]^2)))
+    Training_MSE = mean(resid(candidate)[keep]^2),
+    LOOCV_MSE = mean(candidate_loo[keep]^2),
+    Largest_error_share = max(candidate_loo[keep]^2) / sum(candidate_loo[keep]^2)))
 }
 ```
 
@@ -981,40 +897,124 @@ for (j in seq_along(log_candidates)) {
 
 ```{r table-validation}
 report_table(validation_comparison, digits = 4,
-             caption = "LOOCV on 2,927 records: squared log-price errors", number = 24)
+             caption = "LOOCV on 2,927 records: squared log-price errors", number = 21)
 ```
 
-The selected model has training MSE `r round(selected_validation$Training_MSE, 4)` and LOOCV MSE `r round(selected_validation$LOOCV_MSE, 4)` (Table 24), both in squared log-price units. It ranks `r selected_loo_rank` among the `r nrow(validation_comparison)` candidates. The lowest error comes from the model with shared curvature, categorical quality and numerical condition.
+The 67-coefficient candidate with type-specific curves and categorical ratings has training MSE `r round(candidate_validation$Training_MSE, 4)` and LOOCV MSE `r round(candidate_validation$LOOCV_MSE, 4)` (Table 21), both in squared log-price units. It ranks `r candidate_loo_rank` among the `r nrow(validation_comparison)` candidates. The lowest error comes from the 56-coefficient model with shared curvature, categorical quality and numerical condition. LOOCV therefore favors this simpler model, while AIC favors the 67-coefficient model.
 
 ```{r table-validation-types}
 report_table(validation_by_type, digits = 4,
-             caption = "Selected model: validation coverage and log-price errors by dwelling type", number = 25)
+             caption = "67-coefficient candidate: LOOCV coverage and errors by dwelling type", number = 22)
 ```
 
-Table 25 reports prediction error for each dwelling type. The largest-error share is the proportion of a group's total squared prediction error contributed by its worst-predicted sale. Figure 22 displays the held-out residuals.
+Table 22 reports prediction error for each dwelling type. The largest-error share is the proportion of a group's total squared prediction error contributed by its worst-predicted sale. Figure 21 displays the held-out residuals.
 
-```{r fig-loocv, fig.cap=if (knitr::is_latex_output()) "Selected model: held-out log-price residuals by dwelling type; singleton unscored." else "Figure 22: Selected model: held-out log-price residuals by dwelling type; singleton unscored.", fig.height=3.7, fig.pos="H"}
+```{r fig-loocv, fig.cap=if (knitr::is_latex_output()) "67-coefficient candidate: held-out log-price residuals by dwelling type; singleton unscored." else "Figure 21: 67-coefficient candidate: held-out log-price residuals by dwelling type; singleton unscored.", fig.height=3.7, fig.pos="H"}
 par(mar = c(5, 5, 2, 1))
-boxplot(selected_loo[common_loo] ~ cc$Building[common_loo],
+boxplot(candidate_loo[common_loo] ~ cc$Building[common_loo],
         xlab = "Dwelling type", ylab = "LOOCV log-price residual", outline = TRUE)
 abline(h = 0, lty = 2, col = "red")
 ```
 
-The selected model's LOOCV MSE is about 17% above its training MSE and 2.2% above the lowest candidate score. Interior townhouses are particularly unstable. Their held-out MSE is about 3.15 times the training MSE, and one sale contributes about 65% of their squared prediction error.
+The 67-coefficient candidate's LOOCV MSE is about 17% above its training MSE and 2.2% above the lowest candidate score. Interior townhouses are particularly unstable. Their held-out MSE is about 3.15 times the training MSE, and one sale contributes about 65% of their squared prediction error.
 
-**Validation conclusion.** Prediction error increases when observations are held out, especially for interior townhouses. The selected model also has a slightly higher error than a simpler candidate. These findings limit confidence in its predictive performance. Following Module 10, slides 38-43, we report these weaknesses after selection. A stronger assessment would use new comparable sales after fixing the full model-building procedure.
-
-
-## What does the simpler model tell us?
-
-The lowest-error candidate has 56 coefficients, compared with 67 in our selected model. Its LOOCV score is slightly better, but we have not estimated uncertainty in that difference.
-
-The simpler model still shows a duplex U-shaped residual pattern (Figure 20). It gives a 2.10% estimate for the duplex 1,500 to 1,600 sq ft comparison, compared with 0.79% in our selected model. Both models suggest that area relationships differ across types. Their disagreement about the size of the effect is an important limitation.
+**What LOOCV adds.** Prediction errors are higher than training errors, especially for interior townhouses. The simpler model also has a slightly lower prediction error. These results count against choosing the larger model for prediction alone. No independent test set was reserved, so we cannot claim that the final choice has been independently validated.
 
 
-Our choice of type-specific curvature was based on the earlier residual checks and AIC comparison. The LOOCV results show that this choice does not give the lowest prediction error among the candidates. We therefore present the selected model as a cautious description of area-price associations, with the simpler model as a sensitivity comparison.
+### What does the simpler model tell us?
 
-# 6. Conclusions and limitations
+The lowest-error candidate has 56 coefficients, compared with 67 in the model favored by AIC. We have not estimated uncertainty in the LOOCV difference, so we do not know whether it would persist in another sample.
+
+The simpler model still shows a duplex U-shaped residual pattern (Figure 20). It gives a 2.10% estimate for the duplex 1,500 to 1,600 sq ft comparison, compared with 0.79% in the 67-coefficient candidate. Both models suggest that area relationships differ across types. Their disagreement about the size of the effect is an important limitation.
+
+
+The two models agree that area relationships differ across dwelling types, but they disagree about some effect sizes. This is a tradeoff between the simpler model's lower LOOCV error and the larger model's lower AIC and improved duplex residual pattern. We consider this tradeoff in the final decision below.
+
+## Choose the final model
+
+After comparing AIC, LOOCV, residual plots and sensitivity results, we select the log-price model with type-specific quadratic area curves and categorical quality and condition. The simpler 56-coefficient model has the lowest LOOCV error and would be the preferred candidate if we used that score alone. We retain the 67-coefficient model for the main association analysis because it has the lowest AIC and reduces the duplex curvature left by the shared-curve model. Its LOOCV error is about 2.2% higher than the simpler model's, so we do not claim that it predicts best. The simpler model remains an important sensitivity comparison, especially for the duplex effect size.
+
+We keep basement area and garage capacity because removing them together worsens fit. We keep age as a planned control and retain all 2,928 complete records. The sensitivity checks show that the overall interaction persists, while the townhouse and duplex estimates need caution.
+
+Box-Cox favors a positive power, while log price gives straightforward percentage comparisons. We choose log with that tradeoff stated. Residual variance and tail problems remain, so the usual tests and intervals are approximate.
+
+```{r select-final-model}
+final <- candidate
+```
+
+# 4. Final model and results
+
+The selected model has 67 coefficients. It uses log price, type-specific linear and quadratic area terms, lot area, age, basement area, garage capacity, and categories for quality, condition, neighborhood and sale year. The reference groups are detached homes, North Ames, 2006, quality 5 and condition 5.
+
+For dwelling type $b$, the model can be written as
+
+$$
+\log(P_i)=\alpha_b+\beta_b L_i+\gamma_b L_i^2+\mathbf{z}_i^T\boldsymbol{\theta}+\varepsilon_i,
+$$
+
+where $P_i$ is sale price, $L_i=(\mathrm{area}_i-1500)/100$, and $\mathbf{z}_i$ contains the controls listed above. Each dwelling type has its own price level and area curve.
+
+## Do types share one area curve?
+
+We test whether the four linear and four quadratic area interactions are all zero. Under this null hypothesis, all types share the same area curve, although their price levels may differ.
+
+```{r primary-test}
+primary_test <- anova(common_area, final)
+```
+
+```{r table-primary}
+report_table(primary_test, digits = 4,
+             caption = "Primary joint test of eight area-by-type interactions", number = 23)
+```
+
+The joint test gives **F(8, 2861) = `r round(primary_test$F[2], 2)`** and **p = `r format(primary_test$"Pr(>F)"[2], scientific = TRUE, digits = 3)`** (Table 23). This supports different adjusted area-price curves across dwelling types. The remaining assumption problems mean that the p-value should be interpreted cautiously.
+
+## Interpret the adjusted percentage differences
+
+We compare fitted prices for homes of the same type that differ by 100 sq ft, holding the other variables fixed. With a log response, exponentiating the fitted mean log price gives a geometric mean price. A log-price difference of Delta therefore gives a percentage difference of 100[exp(Delta) - 1]. These comparisons describe otherwise similar recorded sales.
+
+```{r table-contrasts}
+report_table(area_results[c("Building", "From_sqft", "To_sqft", "Percent", "LowerPercent", "UpperPercent")], digits = 2,
+             caption = "Adjusted geometric-mean percentage differences and individual 95 percent confidence intervals", number = 24)
+```
+
+For detached homes, the estimate is 4.18% for 1,200 to 1,300 sq ft and 3.45% for 1,500 to 1,600 sq ft. For duplexes, the estimates are -0.56% and 0.79% (Table 24). The interval for the first duplex estimate includes zero. The starting size matters because the fitted area curves are quadratic. The 95% intervals apply to each comparison separately and rely on the model assumptions.
+
+```{r fig-contrasts, fig.cap=if (knitr::is_latex_output()) "Adjusted price contrasts for 1,500 to 1,600 sq ft; individual 95 percent confidence intervals." else "Figure 22: Adjusted price contrasts for 1,500 to 1,600 sq ft; individual 95 percent confidence intervals.", fig.height=3.7, fig.pos="H"}
+at_1500 <- subset(area_results, From_sqft == 1500)
+positions <- seq_len(nrow(at_1500))
+par(mar = c(5, 9, 2, 1))
+plot(at_1500$Percent, positions, yaxt = "n", pch = 19,
+     xlim = range(0, at_1500$LowerPercent, at_1500$UpperPercent),
+     xlab = "Adjusted geometric-mean price difference (%)", ylab = "")
+axis(2, at = positions, labels = dwelling_labels[at_1500$Building], las = 1, cex.axis = .75)
+segments(at_1500$LowerPercent, positions, at_1500$UpperPercent, positions)
+abline(v = 0, lty = 2)
+```
+
+Figure 22 summarizes the 1,500 to 1,600 sq ft comparison. Detached homes have a relatively narrow interval, consistent with their larger sample. To assess differences between types, we compare their area effects directly in Table 25.
+
+```{r type-differences}
+type_differences <- data.frame()
+for (type in levels(cc$Building)[-1]) {
+  for (start in c(1200, 1500)) {
+    difference <- area_weights(final, type, start) -
+      area_weights(final, "1Fam", start)
+    type_differences <- rbind(type_differences, data.frame(
+      Type = type, From = start, To = start + 100,
+      contrast_interval(final, difference)))
+  }
+}
+```
+
+```{r table-differences}
+report_table(type_differences[c("Type", "From", "To", "Percent", "LowerPercent", "UpperPercent")], digits = 2,
+             caption = "Area-related price ratio compared with detached homes (percent)", number = 25)
+```
+
+Table 25 compares each type's area-related price ratio with the detached-home ratio. For example, the duplex ratio is about 2.58% smaller at 1,500 to 1,600 sq ft. This follows from dividing 1.0079 by 1.0345 and subtracting one. The end-unit townhouse interval includes zero. The intervals for the other three types lie below zero. We have made several comparisons, so individual findings need caution.
+
+# 5. Conclusions and limitations
 
 Our results suggest that living area relates to price differently across dwelling types. At 1,500 to 1,600 sq ft, the model estimates a 3.45% higher geometric mean price for detached homes and 0.79% for duplexes, holding the recorded controls fixed. The joint interaction test supports differences in the area curves. The size of the estimated association also depends on the starting area.
 
@@ -1026,7 +1026,7 @@ Unequal residual variance, heavy tails and some curvature remain after the trans
 
 The 67-coefficient model fits some groups with few observations. Two-family conversions are sparse around the reported comparison sizes, and one townhouse strongly affects its group's results. The duplex estimate also changes with the chosen curvature. More sales from these smaller groups would help assess their patterns.
 
-Box-Cox favors positive response powers, while we use log price for percentage comparisons. The alternative transformations also leave diagnostic problems. This choice is a stated compromise. The LOOCV check shows higher error than training and slightly higher error than a simpler model. It also leaves one neighborhood unscored. New comparable data would provide a stronger check after the model and data-processing steps are fixed.
+Box-Cox favors positive response powers, while we use log price for percentage comparisons. The alternative transformations also leave diagnostic problems. This choice is a stated compromise. LOOCV favored a simpler model and was considered in our final choice. These same scores are not an independent final test, and they leave one neighborhood unscored. New comparable data would provide a stronger check after the model and data-processing steps are fixed.
 
 These records come from Ames in 2006-2010. Unmeasured features, assessor errors and shared neighborhood influences may affect the results. Applying the estimates to other cities or today's market requires new data. The associations describe recorded sales and cannot establish how much a renovation would change a home's price.
 
@@ -1046,7 +1046,7 @@ Our proposal used quality and condition research to motivate these controls, age
 
 # Appendix A. Full coefficients and their interpretation
 
-Table 26 lists the fitted coefficients. Dwelling main effects compare price levels at 1,500 sq ft. The area interactions change the shape of the curve. Quality and condition use level 5 as the reference, neighborhood uses North Ames, and year uses 2006. The intercept describes reference categories with all numerical controls set to zero, which is an unrealistic home. Table 22 gives the area comparisons used to answer our question.
+Table 26 lists the fitted coefficients. Dwelling main effects compare price levels at 1,500 sq ft. The area interactions change the shape of the curve. Quality and condition use level 5 as the reference, neighborhood uses North Ames, and year uses 2006. The intercept describes reference categories with all numerical controls set to zero, which is an unrealistic home. Table 24 gives the area comparisons used to answer our question.
 
 ```{r coefficient-table}
 coefficient_summary <- coef(summary(final))
@@ -1075,7 +1075,7 @@ These intervals describe coefficients under the selected model. Sparse neighborh
 | Recheck assumptions after changes | Residual plots cover the main candidate models. Heavy tails and unequal variance remain. |
 | Compare results with and without the three flagged sales | Completed. The overall conclusion persists. A separate townhouse deletion shows instability in that group's estimate. |
 | Explain log-model area effects as percentages | Completed at two starting sizes using the model's curved area relationships. |
-| Apply later course material | Added AIC comparisons from Module 9 and a final LOOCV assessment from Module 10. |
+| Apply later course material | Used AIC and LOOCV comparisons, alongside diagnostics, to choose the final model. No independent final test was performed. |
 
 
 <!-- Supporting exports and reproducibility checks. -->
@@ -1163,7 +1163,7 @@ write.csv(validation_comparison, "worksheet_outputs/validation_comparison.csv")
 write.csv(validation_by_type, "worksheet_outputs/validation_by_type.csv")
 write.csv(loo_check, "worksheet_outputs/validation_shortcut_check.csv")
 write.csv(data.frame(PID = cc$PID, Building = cc$Building,
-                     Evaluated = common_loo, LOO_log_residual = selected_loo),
+                     Evaluated = common_loo, LOO_log_residual = candidate_loo),
           "worksheet_outputs/validation_errors.csv")
 save_model(final, "worksheet_outputs/final.rds")
 save_model(sensitivity_models, "worksheet_outputs/sensitivity.rds")

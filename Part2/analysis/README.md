@@ -2,14 +2,16 @@
 
 `analysis.Rmd` is the source for `analysis.pdf`. It asks whether the relationship
 between living area and sale price differs across dwelling types after adjusting
-for other housing characteristics. The report contains six main sections:
+for other housing characteristics. The report contains five main sections:
 data, model development, diagnostics and model selection, final results,
-leave-one-out cross-validation, and conclusions. Its appendices give the full
+and conclusions. LOOCV compares candidates before the final model is chosen,
+alongside AIC, residual diagnostics and sensitivity checks. Its appendices give the full
 coefficients and compare the analysis with the Part 1 plan.
 
 The report has 26 tables and 22 figures. It explains the choice of log price,
 categorical ratings and type-specific area curves, while retaining the remaining
-residual problems, influential-sale sensitivity and validation limitations.
+residual problems, influential-sale sensitivity and prediction limitations.
+The CV scores inform model selection; they are not an independent final test.
 
 ## Render
 
