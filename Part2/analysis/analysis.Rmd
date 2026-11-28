@@ -812,9 +812,9 @@ Table 20 favors the 67-coefficient type-curve model with categorical ratings amo
 
 The 67 coefficients comprise the intercept (1), dwelling indicators (4), area terms (2), area-by-type interactions (8), other numerical controls (4), quality indicators (9), condition indicators (8), neighborhood indicators (27), and sale-year indicators (4). Having 2,861 residual degrees of freedom is reassuring only at the aggregate level. Sparse categories and the influential townhouse show that local precision and stability remain limited. We do not add higher polynomial degrees, selectively keep only significant interactions, or delete valid sales to improve the fit statistic.
 
-## Selection decision after all comparisons
+## Selection decision before validation
 
-For the stated exploratory question about relative prices, we retain the log-price model with type-specific quadratic area curves and categorical ratings as the best overall working choice among the candidates examined. This decision balances the research target, ordinal rating interpretation, residual evidence (especially the duplex improvement), AIC's complexity penalty, and the sensitivity findings. It does not assert optimal prediction or satisfactory assumptions everywhere.
+For the stated exploratory question about relative prices, we retain the log-price model with type-specific quadratic area curves and categorical ratings as the primary working specification for describing type-specific associations. It is not an unqualified best model: descriptive fit, local curve adequacy, parsimony and predictive error can favor different candidates. This decision balances the research target, ordinal rating interpretation, residual evidence (especially the duplex improvement), AIC's complexity penalty, and the sensitivity findings. It does not assert optimal prediction or satisfactory assumptions everywhere.
 
 We retain basement and garage because their joint removal substantially worsens fit; retain age despite its VIF because it is part of the adjustment question; and retain the complete-case sample because diagnostic flags do not establish recording errors. The singleton deletion leaves the shared estimates unchanged. The normal-sale townhouse is retained, but its unstable local contrast is explicitly qualified. We retain grouped type-specific curvature rather than impose the shared shape that left a duplex U pattern, while acknowledging that neither the grouped test nor AIC establishes a reliable quadratic curve for every small group. The comparison set does not exhaust all possible models.
 
@@ -824,9 +824,114 @@ Log remains a deliberate interpretation tradeoff: positive powers are preferred 
 final <- candidate
 ```
 
+## Final assessment using Module 10: leave-one-out cross-validation
+
+Module 10 distinguishes descriptive and predictive goals (pp. 4-6), presents random train/test splitting (pp. 8-13), and teaches k-fold and leave-one-out cross-validation (pp. 27-35). Our primary goal remains describing adjusted associations. We use LOOCV as a supplementary assessment of prediction stability for the already specified log-price candidates. Each observation is predicted from a fit leaving it out; squared errors are averaged on the log-price scale. This uses nearly all observations for each fit, which is helpful for the small dwelling groups. A new random split would not create an untouched test set now: the full dataset already informed model development.
+
+For a fixed full-rank linear-model design, Module 10 p. 33 gives the deletion residual as $e_i/(1-h_{ii})$. We use that shortcut, verify it against explicit deleted-case refits, and compare all candidates on the same eligible observations. The Landmrk singleton has leverage one: when omitted, its neighborhood coefficient cannot be estimated, so its held-out prediction is not identified. We mark this error missing, keep the observation in the primary fit, and report evaluation coverage. The reported error is therefore a **partial-sample LOOCV MSE**, not an all-record validation score. We do not pool categories, search random seeds or delete large errors to improve these scores. The comparison is retrospective and is not an independent final test of the model-development process.
+
+```{r loocv-assessment}
+loo_errors <- matrix(NA_real_, nrow = nrow(cc), ncol = length(log_candidates),
+                     dimnames = list(cc$PID, names(log_candidates)))
+loo_supported <- matrix(FALSE, nrow = nrow(cc), ncol = length(log_candidates))
+for (j in seq_along(log_candidates)) {
+  model <- log_candidates[[j]]
+  h <- hatvalues(model)
+  supported <- is.finite(h) & (1 - h > 1e-8)
+  loo_supported[, j] <- supported
+  loo_errors[supported, j] <- resid(model)[supported] / (1 - h[supported])
+}
+common_loo <- apply(loo_supported, 1, all)
+stopifnot(any(common_loo), all(is.finite(loo_errors[common_loo, ])))
+validation_comparison <- data.frame()
+for (j in seq_along(log_candidates)) {
+  model <- log_candidates[[j]]
+  training_mse <- mean(resid(model)[common_loo]^2)
+  loo_mse <- mean(loo_errors[common_loo, j]^2)
+  validation_comparison <- rbind(validation_comparison, data.frame(
+    Model = names(log_candidates)[j], Evaluated = sum(common_loo),
+    Unscored = sum(!common_loo), Training_MSE = training_mse,
+    LOOCV_MSE = loo_mse, Error_ratio = loo_mse / training_mse))
+}
+selected_name <- "Type curves, categorical ratings"
+selected_validation <- validation_comparison[
+  validation_comparison$Model == selected_name, ]
+selected_loo <- loo_errors[, selected_name]
+best_loo_name <- validation_comparison$Model[which.min(validation_comparison$LOOCV_MSE)]
+selected_loo_rank <- rank(validation_comparison$LOOCV_MSE)[
+  validation_comparison$Model == selected_name]
+validation_by_type <- data.frame()
+for (type in levels(cc$Building)) {
+  keep <- common_loo & cc$Building == type
+  validation_by_type <- rbind(validation_by_type, data.frame(
+    Building = type, Total = sum(cc$Building == type), Evaluated = sum(keep),
+    Training_MSE = mean(resid(final)[keep]^2),
+    LOOCV_MSE = mean(selected_loo[keep]^2),
+    Largest_error_share = max(selected_loo[keep]^2) / sum(selected_loo[keep]^2)))
+}
+```
+
+```{r loocv-shortcut-check}
+# Check ordinary records and the largest supported deletion error in every model.
+loo_check <- data.frame()
+for (j in seq_along(log_candidates)) {
+  model <- log_candidates[[j]]
+  ids <- unique(c(head(which(common_loo), 3),
+                  which.max(replace(loo_errors[, j]^2, !common_loo, NA))))
+  for (i in ids) {
+    training <- droplevels(cc[-i, ])
+    deleted_model <- lm(formula(model), data = training)
+    prediction <- predict(deleted_model, newdata = cc[i, , drop = FALSE])
+    explicit_error <- log(cc$SalePrice[i]) - as.numeric(prediction)
+    difference <- abs(explicit_error - loo_errors[i, j])
+    stopifnot(is.finite(difference), difference < 1e-7)
+    loo_check <- rbind(loo_check, data.frame(Model = names(log_candidates)[j],
+                        PID = cc$PID[i], Absolute_difference = difference))
+  }
+}
+```
+
+```{r table-validation}
+report_table(validation_comparison, digits = 4,
+             caption = "Retrospective partial-sample LOOCV: squared log-price errors", number = 21)
+```
+
+Table 21 evaluates `r sum(common_loo)` of `r nrow(cc)` records on common support; `r sum(!common_loo)` record is unscored. The selected model has training MSE `r round(selected_validation$Training_MSE, 4)` and LOOCV MSE `r round(selected_validation$LOOCV_MSE, 4)`, an error ratio of `r round(selected_validation$Error_ratio, 2)`. Its LOOCV rank is `r selected_loo_rank` of `r nrow(validation_comparison)`; the smallest score belongs to `r best_loo_name`. These are squared log-price units, not dollars or percentages. A lower score is preferable for this descriptive comparison, but no universal threshold declares a model validated, and no standard error for differences between these scores is estimated here. We do not relabel the smallest training error or AIC as the best generalization performance.
+
+```{r table-validation-types}
+report_table(validation_by_type, digits = 4,
+             caption = "Selected model: validation coverage and log-price errors by dwelling type", number = 22)
+```
+
+Table 22 prevents the large detached-home group from masking performance in smaller groups. Largest error share is the fraction of a group's total held-out squared error contributed by its worst-predicted observation; a large share indicates sensitivity to a particular sale. Figure 20 displays all supported deletion errors without trimming large values. A negative deletion residual means that the held-out sale was overpredicted on the log scale.
+
+```{r fig-loocv, fig.cap=if (knitr::is_latex_output()) "Selected model: held-out log-price residuals by dwelling type; singleton unscored." else "Figure 20: Selected model: held-out log-price residuals by dwelling type; singleton unscored.", fig.height=3.7, fig.pos="H"}
+par(mar = c(5, 5, 2, 1))
+boxplot(selected_loo[common_loo] ~ cc$Building[common_loo],
+        xlab = "Dwelling type", ylab = "LOOCV log-price residual", outline = TRUE)
+abline(h = 0, lty = 2, col = "red")
+```
+
+For the selected model, held-out MSE is about 17% higher than training MSE and ranks sixth among nine candidates. The smallest LOOCV MSE is from the simpler shared-curvature model with categorical quality and numerical condition; the selected model's score is about 2.2% larger. This does not establish a statistically meaningful ranking, but it prevents claiming that the AIC-selected model is also the best predictive model. Interior townhouses show the strongest instability: their LOOCV MSE is about 3.15 times training MSE, and one sale contributes about 65% of their held-out squared error. The simpler candidate has the stronger observed predictive score and fewer parameters. We retain the primary descriptive specification for the curve question, with the explicit tradeoff below; being selected earlier is not, by itself, a reason to keep a model.
+
+**Validation conclusion.** This adds direct deleted-observation prediction evidence, beyond AIC and coefficient sensitivity. It does not establish that the whole analysis is validated: the specifications were developed using all these data, the singleton cannot be assessed, squared errors can be dominated by influential sales, and random record-level validation does not address spatial dependence or transfer to other places and periods. Module 10 p. 35 permits cross-validation for model comparison and selection; pp. 37-42 warn against revising a model to pass a final test and then treating that reused test as independent validation. Using these scores for selection would be legitimate if disclosed, but the chosen score would not be an unbiased independent assessment of the selected procedure. A stronger future assessment would freeze the full analysis procedure before obtaining an independent comparable dataset. The CV results neither correct the residual assumptions nor validate the reported coefficient confidence intervals.
+
+
+## Why keep the descriptive specification rather than the lowest-error candidate?
+
+There is a real tradeoff. Table 21's lowest-error model uses 56 coefficients, shared quadratic curvature, categorical quality and numerical condition; our primary descriptive model uses 67 coefficients and type-specific curvature with categorical ratings. For minimizing average squared log-price prediction error on the evaluated records, the simpler candidate is the better observed choice. The approximately 2.2% MSE difference is modest, and its statistical uncertainty has not been quantified. We should not infer a decisive difference merely from ranks one and six.
+
+Our research question instead asks how the adjusted area association differs by dwelling type. Figure 21 checks the exact lowest-error candidate and shows a remaining duplex U-shaped residual pattern. Average prediction loss is weighted heavily toward detached homes (2,423 records), so it need not select the best functional form for a small group's association. The lowest-error model estimates about 2.10% for the duplex 1,500-1,600 sq ft contrast, compared with 0.79% in the primary model. Both retain nominal evidence of differing area associations, but the magnitudes depend materially on the specification. The flexible model improves the duplex residual pattern (Figure 7), while its townhouse estimate remains unstable. Neither model solves all assumptions.
+
+```{r fig-lowest-loocv, fig.cap=if (knitr::is_latex_output()) "Residuals by dwelling type for the 56-coefficient candidate with the lowest LOOCV error." else "Figure 21: Residuals by dwelling type for the 56-coefficient candidate with the lowest LOOCV error.", fig.height=4.5, fig.pos="H"}
+area_residuals(quality_factor, cc)
+```
+
+We therefore distinguish the primary exploratory association model from the lower-error predictive candidate, rather than claiming one wins every criterion. The former is retained for the existing descriptive question, supported by the curve diagnostics and conditional model comparisons; the latter is a credible simpler alternative and would be preferred if lowest observed prediction error were the selection rule. This distinction is a modeling judgment, not proof that the 67-coefficient model is the true model. A switch to CV-driven selection would require rewriting the final contrasts and acknowledging selection on these CV results, not claiming new independent validation.
+
 # 4. Final model and results
 
-After the diagnostic, sensitivity and complexity comparisons in Section 3, we select the following model for the main analysis. It has 67 coefficients and 2,861 residual degrees of freedom. Reference categories are detached homes, North Ames, 2006, quality 5 and condition 5. The selection rationale is complete before the research-question test below; the model retains the limitations summarized in Section 5.
+The diagnostic, sensitivity and complexity comparisons in Section 3 led to the following descriptive model. The Module 10 comparison favors a simpler candidate for average prediction error; the preceding subsection explains why we retain this specification for the exploratory association question rather than call it the best predictive model. It has 67 coefficients and 2,861 residual degrees of freedom. Reference categories are detached homes, North Ames, 2006, quality 5 and condition 5. The selection rationale and validation assessment precede the research-question test below; the model retains the limitations summarized in Section 5.
 
 ```{r display-formula}
 formula(final)
@@ -842,10 +947,10 @@ primary_test <- anova(common_area, final)
 
 ```{r table-primary}
 report_table(primary_test, digits = 4,
-             caption = "Primary joint test of eight area-by-type interactions", number = 21)
+             caption = "Primary joint test of eight area-by-type interactions", number = 23)
 ```
 
-Table 21 gives **F(8, 2861) = `r round(primary_test$F[2], 2)`**, nominal **p = `r format(primary_test$"Pr(>F)"[2], scientific = TRUE, digits = 3)`**. The data support different adjusted area-price curves under this working specification. This does not prove every pair differs, establish causality or eliminate diagnostic concerns.
+Table 23 gives **F(8, 2861) = `r round(primary_test$F[2], 2)`**, nominal **p = `r format(primary_test$"Pr(>F)"[2], scientific = TRUE, digits = 3)`**. The data support different adjusted area-price curves under this working specification. This does not prove every pair differs, establish causality or eliminate diagnostic concerns.
 
 \newpage
 
@@ -855,12 +960,12 @@ The size-specific contrast calculation defined in Section 3 converts a differenc
 
 ```{r table-contrasts}
 report_table(area_results[c("Building", "From_sqft", "To_sqft", "Percent", "LowerPercent", "UpperPercent")], digits = 2,
-             caption = "Adjusted geometric-mean percentage differences and pointwise 95 percent intervals", number = 22)
+             caption = "Adjusted geometric-mean percentage differences and pointwise 95 percent intervals", number = 24)
 ```
 
-Table 22 answers the question at two specified sizes. Detached homes have a 4.18% contrast at 1,200-1,300 sq ft and 3.45% at 1,500-1,600. Duplexes have -0.56% (interval includes zero) and 0.79%, respectively. Thus a single constant slope would be misleading. The intervals are pointwise and nominal, not simultaneous intervals or prediction intervals for individual homes. Refer back to Table 3 for sparse local support.
+Table 24 answers the question at two specified sizes. Detached homes have a 4.18% contrast at 1,200-1,300 sq ft and 3.45% at 1,500-1,600. Duplexes have -0.56% (interval includes zero) and 0.79%, respectively. Thus a single constant slope would be misleading. The intervals are pointwise and nominal, not simultaneous intervals or prediction intervals for individual homes. Refer back to Table 3 for sparse local support.
 
-```{r fig-contrasts, fig.cap=if (knitr::is_latex_output()) "Adjusted price contrasts for 1,500 to 1,600 sq ft; pointwise nominal 95 percent intervals." else "Figure 20: Adjusted price contrasts for 1,500 to 1,600 sq ft; pointwise nominal 95 percent intervals.", fig.height=3.7, fig.pos="H"}
+```{r fig-contrasts, fig.cap=if (knitr::is_latex_output()) "Adjusted price contrasts for 1,500 to 1,600 sq ft; pointwise nominal 95 percent intervals." else "Figure 22: Adjusted price contrasts for 1,500 to 1,600 sq ft; pointwise nominal 95 percent intervals.", fig.height=3.7, fig.pos="H"}
 at_1500 <- subset(area_results, From_sqft == 1500)
 positions <- seq_len(nrow(at_1500))
 par(mar = c(5, 7, 2, 1))
@@ -872,7 +977,7 @@ segments(at_1500$LowerPercent, positions, at_1500$UpperPercent, positions)
 abline(v = 0, lty = 2)
 ```
 
-Figure 20 is the main interpretation figure. Detached homes have a narrow interval because that group is much larger. Separate positive intervals do not establish differences between types; the next calculation compares them directly. Exponentiated fits are not arithmetic-mean dollar prices, and none of these contrasts estimates the return from enlarging a particular home.
+Figure 22 is the main interpretation figure. Detached homes have a narrow interval because that group is much larger. Separate positive intervals do not establish differences between types; the next calculation compares them directly. Exponentiated fits are not arithmetic-mean dollar prices, and none of these contrasts estimates the return from enlarging a particular home.
 
 ```{r type-differences}
 type_differences <- data.frame()
@@ -889,16 +994,16 @@ for (type in levels(cc$Building)[-1]) {
 
 ```{r table-differences}
 report_table(type_differences[c("Type", "From", "To", "Percent", "LowerPercent", "UpperPercent")], digits = 2,
-             caption = "Type versus detached: percentage changes in the ratio of area-related price ratios", number = 23)
+             caption = "Type versus detached: percentage changes in the ratio of area-related price ratios", number = 25)
 ```
 
-In Table 23, negative means a smaller area-related price ratio than detached homes. At 1,500-1,600 sq ft, the end-unit townhouse interval includes zero; the other three are nominally below detached homes. The duplex value of about -2.58% is a **ratio-of-ratios** comparison, not the subtraction of the two percentages in Table 22. These comparisons are exploratory and not multiplicity-adjusted.
+In Table 25, negative means a smaller area-related price ratio than detached homes. At 1,500-1,600 sq ft, the end-unit townhouse interval includes zero; the other three are nominally below detached homes. The duplex value of about -2.58% is a **ratio-of-ratios** comparison, not the subtraction of the two percentages in Table 24. These comparisons are exploratory and not multiplicity-adjusted.
 
 # 5. Conclusions, limitations and improvements
 
-**Technical answer.** Table 21 supports heterogeneous adjusted area-price curves in this exploratory working model. Table 22 gives size-specific geometric-mean percentage contrasts. Table 14 and Table 16 retain the global finding, while Table 17 and Table 18 demonstrate uncertainty in individual magnitudes.
+**Technical answer.** Table 23 supports heterogeneous adjusted area-price curves in this exploratory working model. Table 24 gives size-specific geometric-mean percentage contrasts. Table 14 and Table 16 retain the global finding, while Table 17 and Table 18 demonstrate uncertainty in individual magnitudes. The later LOOCV assessment (Table 21 and Table 22) adds evidence of predictive instability, particularly for interior townhouses.
 
-**Plain-language answer.** In historical Ames sales, living area was not associated with the same relative price difference for every kind of home. Around 1,500 sq ft, the working model estimates about 3.45% higher prices for detached homes versus 0.79% for duplexes when comparing otherwise similar homes differing by 100 sq ft (Figure 20). These are associations, not estimated gains from building an addition. The difference depends on starting size, and unusual observations and sparse groups limit precision.
+**Plain-language answer.** In historical Ames sales, living area was not associated with the same relative price difference for every kind of home. Around 1,500 sq ft, the working model estimates about 3.45% higher prices for detached homes versus 0.79% for duplexes when comparing otherwise similar homes differing by 100 sq ft (Figure 22). These are associations, not estimated gains from building an addition. The difference depends on starting size, and unusual observations and sparse groups limit precision.
 
 ## Remaining limitations and their consequences
 
@@ -912,7 +1017,7 @@ These historical recorded sales do not establish causal renovation returns or cu
 
 **Ethics and data use.** Public administrative provenance does not demonstrate homeowner consent for every secondary use. PID can support linkage, so identifiable audit tables should remain internal and public-facing figures should show aggregate findings. The package preserves attribution, does not look up residents, and makes exclusions and modeling discretion visible. It neither invents team contributions nor conceals the AI assistance. Dataset eligibility was already flagged in Part 1 because the handout both discouraged educational datasets and listed Ames; no instructor resolution was found and the team should resolve that existing ambiguity.
 
-**Validation and improvements.** Module 10 validation materials were not supplied. Module 9 explicitly defers validation to that module, so no train/test split or cross-validation procedure is introduced. Residual assessment and case-deletion sensitivity are internal checks, not evidence of transportability or out-of-sample performance. Since the objective is inference rather than prediction, automatically discarding part of the sample would also reduce information in the smallest groups. Future work should verify questionable transaction definitions through appropriate authorized data documentation, obtain fuller spatial/transaction information, and evaluate a frozen model on comparable new data once course-supported validation guidance is available. More observations in small dwelling groups would help distinguish curve shape from unusual sales. Robust variance or spatial methods may be useful in later coursework, but are not implemented here.
+**Validation and improvements.** Module 10 LOOCV now provides retrospective deleted-observation prediction errors on 2,927 of 2,928 records (Table 21 and Table 22). It does not independently validate the entire model-development procedure because all observations previously informed the specifications. The singleton neighborhood has no estimable prediction when held out; the reported partial-sample error cannot describe all-record performance or new neighborhoods. The selected model does not minimize LOOCV error among the frozen candidates, and its townhouse error is concentrated in one observation. Thus the AIC-based selection is a descriptive tradeoff, not proof of superior generalization or absence of overfitting. No untouched test set or external dataset has been evaluated. LOOCV does not validate causal claims, coefficient intervals, independence or transfer to today's market or other cities. Future work should freeze all preprocessing and model choices before collecting comparable new sales, improve coverage of rare groups, and assess location/time transfer using appropriate additional data. Robust variance or spatial methods may be useful in later coursework, but are not implemented here.
 
 **Relation to prior literature.** The positive condition/quality associations and negative adjusted age coefficient broadly agree with the motivations summarized in Part 1. The remaining variance problems and sensitivity to functional form reinforce the warning from Goodman and Thibodeau that a simple age-price model can be inadequate. Neighborhood adjustment addresses part of the location issue raised by Fik et al., but does not reproduce their spatial interaction analysis. None of these papers establishes the present dwelling-type result; their populations, scales, controls and research questions differ. Full-text verification and careful wording of this comparison remain team review tasks.
 
@@ -922,11 +1027,11 @@ These historical recorded sales do not establish causal renovation returns or cu
 - Fik, T. J., Ling, D. C., & Mulligan, G. F. (2003). Modeling spatial variation in housing prices: A variable interaction approach. *Real Estate Economics, 31*(4), 623-646. [Publisher record and abstract](https://doi.org/10.1046/j.1080-8620.2003.00079.x).
 - Goodman, A. C., & Thibodeau, T. G. (1995). Age-related heteroskedasticity in hedonic house price equations. *Journal of Housing Research, 6*(1), 25-42. [Article record](https://www.jstor.org/stable/24825889). Summary inherited from Part 1; full-text team check pending.
 - Mathur, S. (2019). House price impacts of construction quality and level of maintenance on a regional housing market: Evidence from King County, Washington. *Housing and Society, 46*(2), 57-80. [Article](https://doi.org/10.1080/08882746.2019.1601928). Summary inherited from Part 1; full-text team check pending.
-- Dong, G. (2026). *STA302H1 Modules 1-9 course slides*, and *STA302 Ethics Module 1 Slides*. Supplied course materials. Exact method pages appear in `course_methods.md`.
+- Dong, G. (2026). *STA302H1 Modules 1-10 course slides*, and *STA302 Ethics Module 1 Slides*. Supplied course materials. Exact method pages appear in `course_methods.md`.
 
 # Appendix A. Full coefficients and their interpretation
 
-The main interpretation uses contrasts (Table 22), rather than isolated area coefficients. In Table 24, the dwelling main effects compare price levels at 1,500 sq ft; interaction terms change the area curve. Quality and condition are relative to level 5, neighborhood to North Ames and year to 2006. The intercept represents an unrealistic combination of zero numerical controls and reference categories, not a typical home. All intervals are pointwise and nominal.
+The main interpretation uses contrasts (Table 24), rather than isolated area coefficients. In Table 26, the dwelling main effects compare price levels at 1,500 sq ft; interaction terms change the area curve. Quality and condition are relative to level 5, neighborhood to North Ames and year to 2006. The intercept represents an unrealistic combination of zero numerical controls and reference categories, not a typical home. All intervals are pointwise and nominal.
 
 ```{r coefficient-table}
 coefficient_summary <- coef(summary(final))
@@ -939,7 +1044,7 @@ coefficients <- data.frame(
 
 ```{r table-coefficients}
 report_table(coefficients, digits = 5,
-             caption = "Full final-model coefficients on the natural-log-price scale", number = 24)
+             caption = "Full final-model coefficients on the natural-log-price scale", number = 26)
 ```
 
 A printed p-value of zero reflects numerical rounding. A small neighborhood p-value is not evidence of a causal neighborhood effect; the singleton and two-record categories are particularly fragile. Year intervals containing zero do not prove that the housing market did not change.
@@ -965,7 +1070,7 @@ Physical PDF page numbers, counted from 1; the listed pages also carry the match
 | Influence | `Module 8 Slides-1.pdf`, pp. 35-47, 57, 62-64 | Required all three measures: Cook D > median F(k,n-k), abs(DFFITS) > 2 sqrt(k/n), abs(DFBETAS) > 2/sqrt(n). These are review flags, not deletion rules. |
 | Manual versus automated selection | `Module 9 Slides-3.pdf`, pp. 3-6, 20-35, 42-49 | Required rationale. Manual sequence preserves scientific targets and hierarchy. All-subsets, forward, backward and stepwise methods are available but not applied. |
 | AIC, adjusted R-squared | `Module 9 Slides-3.pdf`, pp. 8-19; `Module 7 Slides-1.pdf`, pp. 3-15 | Optional descriptive evidence within the same response/sample only. No raw/log ranking by RSE, R-squared or unadjusted AIC. |
-| Validation | `Module 8 Slides-1.pdf`, p. 44; `Module 9 Slides-3.pdf`, p. 52 | Mentioned but detailed procedures deferred to Module 10, which is absent. No train/test split, bootstrap, or cross-validation imposed. Case-deletion sensitivity is not external validation. |
+| Validation | `Module 10 Slides.pdf`, pp. 4-13, 23-35, 37-42 | Descriptive versus predictive goals; retrospective fixed-specification LOOCV using the linear-model shortcut (p. 33), checked against explicit refits. Common-support errors and coverage reported; singleton unscored. No untouched test set or external validation; selection and assessment roles are distinguished. |
 | Remedies outside supplied scope | `Module 8 Slides-1.pdf`, p. 62 | Robust regression and weighted least squares explicitly deferred to later courses. No robust standard errors, spatial model, imputation, or untaught diagnostic test substituted. |
 | Data ethics | `STA302 Ethics Module 1 Slides-1.pdf`, pp. 6-11 | Provenance and metadata, trustworthiness versus ethical use, privacy, consent and ownership. |
 | AI use | `Module 1 Slides-3.pdf`, p. 25 | Material team review issue: the slide restricts GenAI use and says it cannot produce analyses/written work meant for grades. This package is labelled AI-assisted; team review alone does not establish compliance. |
@@ -997,7 +1102,7 @@ AI-assisted starting draft. Decisions below are recommendations implemented repr
 | Multicollinearity | Age VIF=6.19 > 5, full rank | Keep adjustment target; avoid strong isolated age interpretation. No automatic deletion. |
 | Complexity comparison | Same-response AIC for nine candidates, including simpler ratings with identical type-specific curves | Retain 67-coefficient candidate after fit penalty and diagnostic review. Sparse-group instability and lack of external validation remain; AIC does not rule out overfitting. |
 | Automated selection | Available but ignores scientific target unless constrained | Not used; manual path is limited and logged. Both approaches have selection uncertainty. |
-| Validation | Module 10 not supplied; internal checks available | No unsupported CV/split; sensitivity is not external validation. |
+| Validation | Module 10 pp. 27-35; fixed candidates and common-support LOOCV | Final assessment after selection. Selected model has higher LOOCV error than several simpler candidates; townhouse instability and singleton coverage gap remain. CV comparison distinguishes predictive and descriptive criteria; no claim of independent validation after selection. |
 
 ## Diagnostic assessment order and remaining concerns
 
@@ -1018,7 +1123,7 @@ The candidate diagnostics were examined during development; their generation ord
 - **Curve complexity:** The duplex result changes materially when quadratic terms vary by type. Check the by-type residual plots and `common_curvature_contrasts.csv`. Do not report a universal constant slope or overinterpret the sparse two-family group.
 - **Influential townhouse:** Review the original recorded attributes and deletion contrasts for the largest-Cook case. Is there independent evidence of error? A high diagnostic alone is insufficient for exclusion.
 - **Quality/condition coding:** Review sparse low ratings and whether categorical adjustment is an acceptable precision/interpretation tradeoff. Do not pool levels just to improve a test result.
-- **Evidence still missing:** Obtain actual instructor feedback, any later Module 10 materials, resolution of the Part 1 Ames-eligibility ambiguity, and full text of Mathur and Goodman before final wording.
+- **Evidence still missing:** Obtain actual instructor feedback, resolution of the Part 1 Ames-eligibility ambiguity, and full text of Mathur and Goodman before final wording.
 - **Communication:** Keep the assumption qualifications next to the test and intervals. The main inference is exploratory and associational; a small nominal p-value does not resolve sampling, spatial or specification uncertainty.
 - **Later work:** Independently allocate and record real contributions; design the poster, rehearse and record, check OneDrive access, choose competition participation and submit. None of those tasks is completed here.
 
@@ -1031,7 +1136,7 @@ Starting draft for team review; this is not a completed poster or submission. Re
 | Research question, motivation, why regression | pp. 3-4, 8-9 | `content_draft.md`, opening sections | Draft complete |
 | Data source, collection, suitability, reliability | pp. 4, 8 | Draft provenance; `audit/`, original codebook, source links | Draft complete; no claim of independent municipal verification |
 | Review Part 1 and feedback | pp. 4-5 | Named-coefficient baseline reproduction; PID audit; `decision_review_log.md` | Reproduced; no feedback file or non-link proposal PDF annotations found |
-| Course methods only | p. 2 | `course_methods.md` | Mapped; Module 10 absent |
+| Course methods only | p. 2 | `course_methods.md` | Mapped through Module 10; retrospective LOOCV added |
 | Assumption checks before comparisons and after changes | pp. 1-2, 9 | Candidate plots, final diagnostic figures, interpretation in draft | Complete with persistent violations explicitly reported |
 | Defend transformation | p. 1, p. 9 | Box-Cox profiles, raw/log/power plots, decision log | Complete; log not claimed optimal or fully corrected |
 | Defend model and variable selection | pp. 2, 4, 9 | Candidate tests, manual-selection rationale, common-curvature comparison | Draft complete |
@@ -1135,6 +1240,12 @@ write.csv(coefficients, "worksheet_outputs/coefficients.csv")
 write.csv(diagnostic_counts, "worksheet_outputs/diagnostic_counts.csv")
 write.csv(vifs, "worksheet_outputs/vifs.csv")
 write.csv(complexity_comparison, "worksheet_outputs/model_complexity.csv")
+write.csv(validation_comparison, "worksheet_outputs/validation_comparison.csv")
+write.csv(validation_by_type, "worksheet_outputs/validation_by_type.csv")
+write.csv(loo_check, "worksheet_outputs/validation_shortcut_check.csv")
+write.csv(data.frame(PID = cc$PID, Building = cc$Building,
+                     Evaluated = common_loo, LOO_log_residual = selected_loo),
+          "worksheet_outputs/validation_errors.csv")
 save_model(final, "worksheet_outputs/final.rds")
 save_model(sensitivity_models, "worksheet_outputs/sensitivity.rds")
 write.csv(model_export_log, "worksheet_outputs/model_export_manifest.csv")
@@ -1148,6 +1259,9 @@ stopifnot(
   complexity_comparison$Model[which.min(complexity_comparison$AIC)] ==
     "Type curves, categorical ratings",
   length(log_candidates) == 9,
+  sum(common_loo) == 2927, sum(!common_loo) == 1,
+  all(cc$Neighborhood[!common_loo] == "Landmrk"),
+  max(loo_check$Absolute_difference) < 1e-7,
   abs(primary_test$F[2] - 12.1476480721338) < 1e-8,
   primary_test$Df[2] == 8,
   all(diagnostic_counts$Count == c(237, 21, 1, 155, 1405, 1)),
