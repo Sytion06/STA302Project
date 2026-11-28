@@ -1,70 +1,51 @@
-# Guided Ames analysis
+# Ames housing analysis
 
-`analysis.Rmd` is the authoritative, worksheet-style report. Edit it directly.
-It interleaves explanations, short executable chunks, numbered tables, figures
-and interpretation. All analytical calculations start from the Part 1 originals;
-no saved table or model from Part 2 is required as an input.
+`analysis.Rmd` is the source for `analysis.pdf`. It asks whether the relationship
+between living area and sale price differs across dwelling types after adjusting
+for other housing characteristics. The report contains six main sections:
+data, model development, diagnostics and model selection, final results,
+leave-one-out cross-validation, and conclusions. Its appendices give the full
+coefficients and compare the analysis with the Part 1 plan.
 
-## Report structure
-
-The main report has five sections: data; model development; diagnostics, sensitivity
-and model selection; final model and results; and conclusions, limitations and
-improvements. Candidate models remain candidates until the diagnostic, sensitivity
-and complexity comparisons are complete. The final selection balances the question,
-residual evidence, parsimony and stability; it is not a claim that assumptions are
-fully satisfied or that overfitting has been ruled out.
-
-The same-sample, log-response AIC comparison includes two additional simpler-rating
-candidates with type-specific curves. It is exported to
-`worksheet_outputs/model_complexity.csv`. All 24 tables and 20 figures are numbered
-in reading order. Unresolved assumptions and selection/validation limitations are
-collected in the last main section.
+The report has 26 tables and 22 figures. It explains the choice of log price,
+categorical ratings and type-specific area curves, while retaining the remaining
+residual problems, influential-sale sensitivity and validation limitations.
 
 ## Render
 
+Open `analysis.Rmd` in RStudio and choose Knit to PDF, or run from this directory:
+
 ```r
-rmarkdown::render("analysis.Rmd")
+rmarkdown::render("analysis.Rmd", output_format = "pdf_document")
 # Optional HTML:
 rmarkdown::render("analysis.Rmd", output_format = "html_document")
 ```
 
-PDF is the default (XeLaTeX, Pandoc, rmarkdown, knitr and recommended MASS).
-Run from this directory or pass the full Rmd path, as VSCode Knit does.
-R Markdown uses the document directory for its relative input paths.
-The PDF hides all source code while retaining results, tables and figures. HTML shows analytical code. Session setup and file-saving safeguards
-are hidden; the latter remain in the Rmd's export appendix.
+Requirements are R with rmarkdown, knitr and MASS, Pandoc, and XeLaTeX.
+R Markdown resolves relative paths from the document directory. In this
+repository, the report reads the original data and saved preliminary model from
+`../../Part1/ames_proposal/`. A standalone copy can instead use an adjacent
+`data/` directory containing the same inputs.
 
-## Files and maintenance
+The PDF hides source code and shows the generated results. HTML also shows the
+analytical code. Rendering generates plots in `analysis_files/` and numerical
+results, model snapshots and session information in `worksheet_outputs/`.
+These generated directories are not required as inputs and are not committed.
 
-- `analysis.pdf` and `analysis.html`: rendered directly from this Rmd.
-- `worksheet_outputs/`: fresh contrasts, diagnostics, coefficients and model snapshots.
-- `audit/worksheet_reference_map.json`: table/figure numbering for this revision.
-- `audit/before_worksheet_revamp/`: previous Rmd/PDF and maintenance files.
-- `analyze.R`, `tables/`, `figures/`, prose `.md` files: retained legacy analytical
-  evidence. They no longer generate or synchronize the current Rmd.
-- `build_documents.py`: retired with a fail-fast message to prevent accidental
-  overwriting of the revised document. Do not use the old build route.
+## Checks and maintenance
 
-Tables and figures now appear where discussed. Caption numbers follow document
-order; when adding/removing outputs, update the corresponding prose references.
-The same R code produces the displayed results, not a screenshot or old CSV.
+The document checks agreement between the original text and CSV data, reproduces
+the Part 1 baseline, checks key model results, and compares the LOOCV shortcut
+against explicit refits. These checks run when the document is rendered.
+No separate verification script is required.
 
-## Verification
+When changing the analysis, render the Rmd and update the accompanying PDF.
+Keep table and figure references in reading order. CSV and model exports use
+staged writes; alternate model filenames are recorded in the export manifest
+if an existing snapshot is locked.
 
-The final Rmd chunk checks the reproduced baseline, primary F statistic,
-diagnostic counts and unchanged original input. The revision verification also
-compares all contrast estimates and intervals against the preserved prior exports.
-Run `python verify_outputs.py` after rendering to check the revised outputs.
-Native render logs and checks are saved under `audit/worksheet_*`.
+## Scope
 
-CSV and RDS exporters retain staged writes. A locked model snapshot is saved to a
-unique filename and recorded in `worksheet_outputs/model_export_manifest.csv`.
-A persistently locked CSV yields an explicit error rather than accepting stale data.
-
-## Scope and provenance
-
-AI-assisted starting draft for team review. Simplifying its code does not change
-its provenance or establish permission for assessed use. The course AI-use rule,
-Ames eligibility question, missing feedback/Module 10 material and two literature
-full-text checks remain documented in the report. No poster, recording, submission
-or team contribution record has been created. Original data and Part 1 are preserved.
+AI-assisted analysis and revision for group review. The report is supporting
+analysis for the project, not the poster, recording or team contribution record.
+The source data and Part 1 files are unchanged.
