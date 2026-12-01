@@ -72,7 +72,7 @@ Among residential properties sold in Ames, Iowa, from 2006 to 2010, does the rel
 
 Multiple regression lets us compare homes while holding the measured characteristics fixed. The area-by-type interaction directly addresses our question. We allow curved relationships because the preliminary residual plots show curvature. Using log price changes our comparisons from dollar amounts to percentage differences. The data are observational, so these comparisons describe associations.
 
-Our proposal used Mathur (2019) to motivate quality and condition, Goodman and Thibodeau (1995) to motivate age and variance checks, and Fik et al. (2003) to motivate location adjustment. These studies guide our choice of controls. Our analysis asks whether the area-price relationship also varies across dwelling types in Ames.
+Mathur (2019) found higher prices for better-quality and better-maintained homes in King County. Goodman and Thibodeau (1995) found nonlinear depreciation and age-related error variance in Dallas housing prices. Fik et al. (2003) found evidence that location interacts with other housing attributes. These findings motivate our quality, condition, age and neighborhood controls and our diagnostic checks. Our specific question is whether the area-price relationship differs across dwelling types in Ames; these studies do not directly answer that question.
 
 ## Where do the data come from?
 
@@ -896,7 +896,7 @@ for (j in seq_along(log_candidates)) {
 ```
 
 ```{r table-validation}
-report_table(validation_comparison, digits = 4,
+report_table(validation_comparison, digits = 5,
              caption = "LOOCV on 2,927 records: squared log-price errors", number = 21)
 ```
 
@@ -1012,7 +1012,7 @@ report_table(type_differences[c("Type", "From", "To", "Percent", "LowerPercent",
              caption = "Area-related price ratio compared with detached homes (percent)", number = 25)
 ```
 
-Table 25 compares each type's area-related price ratio with the detached-home ratio. For example, the duplex ratio is about 2.58% smaller at 1,500 to 1,600 sq ft. This follows from dividing 1.0079 by 1.0345 and subtracting one. The end-unit townhouse interval includes zero. The intervals for the other three types lie below zero. We have made several comparisons, so individual findings need caution.
+Table 25 compares each type's area-related price ratio with the detached-home ratio. For example, the duplex ratio is about 2.58% smaller at 1,500 to 1,600 sq ft. This follows from dividing 1.0079 by 1.0345 and subtracting one. At 1,500 to 1,600 sq ft, the end-unit townhouse interval includes zero, while the intervals for the other three types lie below zero. At 1,200 to 1,300 sq ft, all four intervals lie below zero. We have made several comparisons, so individual findings need caution.
 
 # 5. Conclusions and limitations
 
@@ -1034,7 +1034,11 @@ For ethical use, we acknowledge the original data source and report group summar
 
 ## Connection to the literature
 
-Our proposal used quality and condition research to motivate these controls, age-related heteroskedasticity research to motivate variance checks, and spatial-price research to motivate neighborhood adjustment. In our model, adding condition improves fit and the adjusted age coefficient is negative. Residual variance still differs across observations. These findings broadly support the proposal's reasons for considering condition, age and location, while the dwelling-type comparison adds the specific focus of our project.
+Mathur (2019) found price premiums for construction quality and maintenance in King County. Our estimates agree in direction: quality and condition levels above the reference rating of 5 have positive coefficients (Table 26), and adding condition improves fit (Table 6). This supports including both controls. The rating definitions, markets and models differ, so we do not interpret our coefficients as reproducing that study's premium estimates.
+
+Goodman and Thibodeau (1995) found that depreciation can be nonlinear and residual variance can depend on dwelling age. Our negative age coefficient (Table 26) describes an adjusted association under a linear age term; it does not establish their nonlinear depreciation pattern. Unequal residual spread remains (Figures 11 and 12), but our diagnostics do not establish that age causes it. Their findings reinforce the need for caution about our age specification and constant-variance assumption.
+
+Fik et al. (2003) found that location's association with price may depend on other property attributes. Our neighborhood indicators adjust price levels, but do not allow area slopes to vary by location. We therefore have not tested their spatial-interaction finding. Our dwelling-type interactions address a different question: the joint test (Table 23) suggests differing area-price curves across housing types, conditional on the recorded controls. These literature comparisons support the adjustment choices while leaving our specific dwelling-type finding exploratory.
 
 # References
 
