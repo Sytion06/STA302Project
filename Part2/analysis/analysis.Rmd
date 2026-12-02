@@ -24,9 +24,7 @@ header-includes:
 
 We study how living area relates to sale price across five housing types in Ames. We follow the proposal by checking transformations, adding overall condition, comparing models, and investigating unusual sales. We compare simpler models using AIC, residual checks and leave-one-out cross-validation before choosing the final model.
 
-*AI-assisted revision for group review.*
-
-The results suggest that the area-price relationship differs by housing type and starting size. For example, comparing 1,500 with 1,600 sq ft gives an estimated price difference of 3.45% for detached homes and 0.79% for duplexes, after adjustment. These percentages refer to geometric mean prices, explained in Section 4. Some model assumptions still show problems, and one townhouse strongly affects its group estimate. We therefore treat the results as preliminary evidence about these historical sales.
+The results suggest that the area-price relationship differs by housing type and starting size. For example, comparing 1,500 with 1,600 sq ft gives an estimated price difference of 3.45% for detached homes and 0.79% for duplexes, after adjustment. These percentages refer to geometric mean prices, explained in Section 4. The main weaknesses are uneven residual spread, heavy tails and an interior-townhouse estimate that depends heavily on one sale. We therefore treat the results as preliminary evidence about these historical sales.
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = !knitr::is_latex_output(), message = FALSE,
@@ -72,7 +70,7 @@ Among residential properties sold in Ames, Iowa, from 2006 to 2010, does the rel
 
 Multiple regression lets us compare homes while holding the measured characteristics fixed. The area-by-type interaction directly addresses our question. We allow curved relationships because the preliminary residual plots show curvature. Using log price changes our comparisons from dollar amounts to percentage differences. The data are observational, so these comparisons describe associations.
 
-Our proposal used Mathur (2019) to motivate quality and condition, Goodman and Thibodeau (1995) to motivate age and variance checks, and Fik et al. (2003) to motivate location adjustment. These studies guide our choice of controls. Our analysis asks whether the area-price relationship also varies across dwelling types in Ames.
+Mathur (2019) found higher prices for better-quality and better-maintained homes in King County. Goodman and Thibodeau (1995) found nonlinear depreciation and age-related error variance in Dallas housing prices. Fik et al. (2003) found evidence that location interacts with other housing attributes. These findings motivate our quality, condition, age and neighborhood controls and our diagnostic checks. Our specific question is whether the area-price relationship differs across dwelling types in Ames; these studies do not directly answer that question.
 
 ## Where do the data come from?
 
@@ -279,7 +277,7 @@ log_condition <- update(log_quadratic, . ~ . + Condition)
 diagnostic_plots(log_condition, cc)
 ```
 
-Figure 4 still shows heavy tails and uneven spread. We interpret the following F tests cautiously because these assumptions remain imperfect.
+Figure 4 still shows heavy tails and uneven spread, so the following F-test p-values are approximate.
 
 ```{r table-quadratic-test}
 report_table(anova(log_linear, log_quadratic), digits = 4,
@@ -354,7 +352,7 @@ report_table(anova(common_curvature, candidate), digits = 4,
              caption = "Adding four type-specific quadratic interactions", number = 9)
 ```
 
-The duplex U shape is smaller in Figure 7. The comparison in Table 9 also favors type-specific curvature (F about 16.74). Large homes and the smaller dwelling groups still need caution. Table 18 shows how this change affects the estimated duplex contrast.
+The duplex U shape is smaller in Figure 7. The comparison in Table 9 also favors type-specific curvature (F about 16.74). We examine the influence of large homes and the stability of the smaller groups in Section 3. Table 18 shows how this change affects the estimated duplex contrast.
 
 ## Compare response transformations
 
@@ -411,7 +409,7 @@ diagnostic_plots(quarter_power, cc)
 diagnostic_plots(profile_power, cc)
 ```
 
-The positive-power models still show heavy tails and uneven spread (Figures 9 and 10). We keep log price for interpretable percentage comparisons, while acknowledging that Box-Cox favors a positive power. The log choice is a compromise, and the remaining assumption problems limit inference.
+The positive-power models still show heavy tails and uneven spread (Figures 9 and 10). Although Box-Cox favors these powers, we retain log price because it gives percentage comparisons that answer our research question. None of these transformations resolves the variance and tail problems.
 
 ## Why use manual model building?
 
@@ -551,7 +549,7 @@ common_area <- update(candidate, . ~ . - LivingC:Building - I(LivingC^2):Buildin
 diagnostic_plots(common_area, cc)
 ```
 
-Figure 15 shows that the common-curve model also has residual problems. We keep this in mind when interpreting the joint F test.
+Figure 15 shows residual problems in the common-curve model as well. The joint F test therefore compares two models with imperfect assumptions.
 
 ## Define comparable area contrasts for stability checks
 
@@ -896,7 +894,7 @@ for (j in seq_along(log_candidates)) {
 ```
 
 ```{r table-validation}
-report_table(validation_comparison, digits = 4,
+report_table(validation_comparison, digits = 5,
              caption = "LOOCV on 2,927 records: squared log-price errors", number = 21)
 ```
 
@@ -918,25 +916,25 @@ abline(h = 0, lty = 2, col = "red")
 
 The 67-coefficient candidate's LOOCV MSE is about 17% above its training MSE and 2.2% above the lowest candidate score. Interior townhouses are particularly unstable. Their held-out MSE is about 3.15 times the training MSE, and one sale contributes about 65% of their squared prediction error.
 
-**What LOOCV adds.** Prediction errors are higher than training errors, especially for interior townhouses. The simpler model also has a slightly lower prediction error. These results count against choosing the larger model for prediction alone. No independent test set was reserved, so we cannot claim that the final choice has been independently validated.
+**What LOOCV adds.** The larger model has higher prediction error than the simpler candidate, with particularly unstable predictions for interior townhouses. These scores help us choose a model; an independent assessment would require a separate test dataset.
 
 
 ### What does the simpler model tell us?
 
-The lowest-error candidate has 56 coefficients, compared with 67 in the model favored by AIC. We have not estimated uncertainty in the LOOCV difference, so we do not know whether it would persist in another sample.
+The lowest-error candidate has 56 coefficients, compared with 67 in the model favored by AIC. Its 2.2% advantage is an observed difference in LOOCV error; we have not calculated an uncertainty interval for that difference.
 
-The simpler model still shows a duplex U-shaped residual pattern (Figure 20). It gives a 2.10% estimate for the duplex 1,500 to 1,600 sq ft comparison, compared with 0.79% in the 67-coefficient candidate. Both models suggest that area relationships differ across types. Their disagreement about the size of the effect is an important limitation.
+The simpler model still shows a duplex U-shaped residual pattern (Figure 20). It gives a 2.10% estimate for the duplex 1,500 to 1,600 sq ft comparison, compared with 0.79% in the 67-coefficient candidate. Both models suggest that area relationships differ across types, but the size of the duplex association depends strongly on the chosen curve.
 
 
-The two models agree that area relationships differ across dwelling types, but they disagree about some effect sizes. This is a tradeoff between the simpler model's lower LOOCV error and the larger model's lower AIC and improved duplex residual pattern. We consider this tradeoff in the final decision below.
+The final choice weighs the simpler model's lower LOOCV error against the larger model's lower AIC and improved duplex residual pattern.
 
 ## Choose the final model
 
-After comparing AIC, LOOCV, residual plots and sensitivity results, we select the log-price model with type-specific quadratic area curves and categorical quality and condition. The simpler 56-coefficient model has the lowest LOOCV error and would be the preferred candidate if we used that score alone. We retain the 67-coefficient model for the main association analysis because it has the lowest AIC and reduces the duplex curvature left by the shared-curve model. Its LOOCV error is about 2.2% higher than the simpler model's, so we do not claim that it predicts best. The simpler model remains an important sensitivity comparison, especially for the duplex effect size.
+We select the 67-coefficient log-price model with type-specific quadratic area curves and categorical quality and condition. It has the lowest AIC and reduces the duplex curvature left by the shared-curve model. The 56-coefficient model has the lowest LOOCV error, about 2.2% below our choice. For our question about area-price associations, we give more weight to the fit of the type-specific curves, while using the simpler model to show how much the duplex estimate changes with the specification.
 
-We keep basement area and garage capacity because removing them together worsens fit. We keep age as a planned control and retain all 2,928 complete records. The sensitivity checks show that the overall interaction persists, while the townhouse and duplex estimates need caution.
+We keep basement area and garage capacity because removing them together worsens fit. We keep age as a planned control and retain all 2,928 complete records. The overall interaction persists in the sensitivity checks. The interior-townhouse estimate depends on one influential sale, and the duplex estimate changes with the curvature specification.
 
-Box-Cox favors a positive power, while log price gives straightforward percentage comparisons. We choose log with that tradeoff stated. Residual variance and tail problems remain, so the usual tests and intervals are approximate.
+We retain log price for percentage comparisons despite Box-Cox favoring a positive power. Residual variance and tail problems remain, so the usual tests and intervals are approximate.
 
 ```{r select-final-model}
 final <- candidate
@@ -967,7 +965,7 @@ report_table(primary_test, digits = 4,
              caption = "Primary joint test of eight area-by-type interactions", number = 23)
 ```
 
-The joint test gives **F(8, 2861) = `r round(primary_test$F[2], 2)`** and **p = `r format(primary_test$"Pr(>F)"[2], scientific = TRUE, digits = 3)`** (Table 23). This supports different adjusted area-price curves across dwelling types. The remaining assumption problems mean that the p-value should be interpreted cautiously.
+The joint test gives **F(8, 2861) = `r round(primary_test$F[2], 2)`** and **p = `r format(primary_test$"Pr(>F)"[2], scientific = TRUE, digits = 3)`** (Table 23). This supports different adjusted area-price curves across dwelling types. The p-value is approximate because residual variance and tail problems remain.
 
 ## Interpret the adjusted percentage differences
 
@@ -1012,21 +1010,21 @@ report_table(type_differences[c("Type", "From", "To", "Percent", "LowerPercent",
              caption = "Area-related price ratio compared with detached homes (percent)", number = 25)
 ```
 
-Table 25 compares each type's area-related price ratio with the detached-home ratio. For example, the duplex ratio is about 2.58% smaller at 1,500 to 1,600 sq ft. This follows from dividing 1.0079 by 1.0345 and subtracting one. The end-unit townhouse interval includes zero. The intervals for the other three types lie below zero. We have made several comparisons, so individual findings need caution.
+Table 25 compares each type's area-related price ratio with the detached-home ratio. For example, the duplex ratio is about 2.58% smaller at 1,500 to 1,600 sq ft. This follows from dividing 1.0079 by 1.0345 and subtracting one. At 1,500 to 1,600 sq ft, the end-unit townhouse interval includes zero, while the intervals for the other three types lie below zero. At 1,200 to 1,300 sq ft, all four intervals lie below zero. These are individual 95% intervals, without an adjustment for multiple comparisons.
 
 # 5. Conclusions and limitations
 
 Our results suggest that living area relates to price differently across dwelling types. At 1,500 to 1,600 sq ft, the model estimates a 3.45% higher geometric mean price for detached homes and 0.79% for duplexes, holding the recorded controls fixed. The joint interaction test supports differences in the area curves. The size of the estimated association also depends on the starting area.
 
-The proposal's main steps were completed, as summarized in Appendix B. Adding condition and allowing area curvature improved fit. Removing basement area and garage capacity together worsened fit, so both stayed in the model. The overall interaction remained after excluding the three flagged partial sales. However, the interior-townhouse estimate changed sign after excluding one influential normal sale. That group's percentage estimate is especially uncertain.
+The proposal's main steps were completed, as summarized in Appendix B. Adding condition and allowing area curvature improved fit. Removing basement area and garage capacity together worsened fit, so both stayed in the model. The overall interaction remained after excluding the three flagged partial sales. The interior-townhouse estimate changed sign after excluding one influential normal sale, showing how strongly that sale shapes the fitted curve.
 
 ## Limitations and possible improvements
 
-Unequal residual variance, heavy tails and some curvature remain after the transformations. The usual F tests and confidence intervals may therefore be inaccurate. We also chose the model after examining these data, which adds uncertainty beyond the reported intervals. The exact p-values should be treated cautiously.
+Unequal residual variance, heavy tails and some curvature remain after the transformations. These departures affect the accuracy of the F tests and confidence intervals. The reported intervals also omit uncertainty from choosing the model using these same data.
 
 The 67-coefficient model fits some groups with few observations. Two-family conversions are sparse around the reported comparison sizes, and one townhouse strongly affects its group's results. The duplex estimate also changes with the chosen curvature. More sales from these smaller groups would help assess their patterns.
 
-Box-Cox favors positive response powers, while we use log price for percentage comparisons. The alternative transformations also leave diagnostic problems. This choice is a stated compromise. LOOCV favored a simpler model and was considered in our final choice. These same scores are not an independent final test, and they leave one neighborhood unscored. New comparable data would provide a stronger check after the model and data-processing steps are fixed.
+We use log price for percentage comparisons, although Box-Cox favors positive powers. Both approaches leave diagnostic problems. LOOCV favors a simpler model, and one neighborhood cannot be scored. Because we used these scores during selection, the next validation step is to fix the model and data-processing steps and evaluate them on new comparable sales.
 
 These records come from Ames in 2006-2010. Unmeasured features, assessor errors and shared neighborhood influences may affect the results. Applying the estimates to other cities or today's market requires new data. The associations describe recorded sales and cannot establish how much a renovation would change a home's price.
 
@@ -1034,7 +1032,11 @@ For ethical use, we acknowledge the original data source and report group summar
 
 ## Connection to the literature
 
-Our proposal used quality and condition research to motivate these controls, age-related heteroskedasticity research to motivate variance checks, and spatial-price research to motivate neighborhood adjustment. In our model, adding condition improves fit and the adjusted age coefficient is negative. Residual variance still differs across observations. These findings broadly support the proposal's reasons for considering condition, age and location, while the dwelling-type comparison adds the specific focus of our project.
+Mathur (2019) found price premiums for construction quality and maintenance in King County. Our estimates agree in direction: quality and condition levels above the reference rating of 5 have positive coefficients (Table 26), and adding condition improves fit (Table 6). Both analyses show the value of including these controls. The size of the premiums is specific to each study's market, rating definitions and model.
+
+Goodman and Thibodeau (1995) found nonlinear depreciation and age-related residual variance. In our model, older homes have lower adjusted prices (Table 26), and residual spread is uneven (Figures 11 and 12). We use a linear age term and leave the source of that uneven spread unresolved. Their study points to nonlinear age terms and age-related variance as directions for further analysis.
+
+Fik et al. (2003) found evidence that location interacts with other property attributes in explaining prices. Our model gives neighborhoods different price levels and dwelling types different area-price curves. The joint test supports the dwelling-type differences (Table 23). Allowing area slopes to vary by location, as their work motivates, is a separate extension beyond our current model.
 
 # References
 
@@ -1062,7 +1064,7 @@ report_table(coefficients, digits = 5,
              caption = "Full final-model coefficients on the natural-log-price scale", number = 26)
 ```
 
-These intervals describe coefficients under the selected model. Sparse neighborhood effects need particular caution.
+These intervals describe coefficients under the selected model. Neighborhood estimates based on only one or two sales have little data behind them.
 
 # Appendix B. How the analysis follows the proposal
 
